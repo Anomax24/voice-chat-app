@@ -4,7 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>P2P Voice & Chat</title>
-  <!-- PeerJS Library para sa WebRTC Voice at Chat kahit nasa GitHub Pages -->
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     * {
@@ -51,6 +50,12 @@
       font-weight: 600;
     }
 
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
     .status-badge {
       font-size: 0.75rem;
       padding: 4px 10px;
@@ -81,6 +86,7 @@
       padding: 10px 12px;
       border-radius: 8px;
       font-size: 0.85rem;
+      gap: 8px;
     }
 
     .id-box span {
@@ -89,13 +95,19 @@
       word-break: break-all;
     }
 
+    .id-actions {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
     button {
       cursor: pointer;
       border: none;
       border-radius: 8px;
-      padding: 8px 14px;
+      padding: 8px 12px;
       font-weight: 600;
-      font-size: 0.85rem;
+      font-size: 0.82rem;
       transition: opacity 0.2s;
     }
 
@@ -111,8 +123,11 @@
     .btn-copy {
       background-color: #334155;
       color: #f8fafc;
-      margin-left: 8px;
-      flex-shrink: 0;
+    }
+
+    .btn-reset {
+      background-color: #475569;
+      color: #f8fafc;
     }
 
     .connect-row {
@@ -220,17 +235,20 @@
 <body>
 
   <div class="app-container">
-    <!-- Header -->
     <div class="header">
       <h1>🎙️ P2P Voice & Chat</h1>
-      <span id="statusBadge" class="status-badge">Disconnected</span>
+      <div class="header-right">
+        <span id="statusBadge" class="status-badge">Disconnected</span>
+      </div>
     </div>
 
-    <!-- ID & Connect Section -->
     <div class="connection-panel">
       <div class="id-box">
         <div>Your ID: <span id="myId">Generating...</span></div>
-        <button class="btn-copy" onclick="copyId()">Copy</button>
+        <div class="id-actions">
+          <button class="btn-copy" onclick="copyId()">Copy</button>
+          <button class="btn-reset" onclick="recreatePeer()" title="New ID / Reconnect">↻</button>
+        </div>
       </div>
       <div class="connect-row">
         <input type="text" id="remoteIdInput" placeholder="Paste friend's ID here..." />
@@ -238,30 +256,26 @@
       </div>
     </div>
 
-    <!-- Voice Call Controls -->
     <div class="call-controls">
       <button class="btn-call" id="callBtn" onclick="startVoiceCall()" disabled>📞 Voice Call</button>
       <button class="btn-mute" id="muteBtn" onclick="toggleMute()" disabled>🎤 Mute</button>
       <button class="btn-hangup" id="hangupBtn" onclick="endCall()" disabled>📴 End Call</button>
     </div>
 
-    <!-- Chat Messages -->
     <div class="chat-box" id="chatBox">
       <div class="message system">Share your ID with a friend or paste theirs to connect.</div>
     </div>
 
-    <!-- Chat Input -->
     <div class="chat-input-area">
       <input type="text" id="messageInput" placeholder="Type a message..." disabled onkeypress="handleKeyPress(event)" />
       <button class="btn-primary" id="sendBtn" onclick="sendMessage()" disabled>Send</button>
     </div>
   </div>
 
-  <!-- Hidden Audio Player para sa boses ng kausap -->
-  <audio id="remoteAudio" autoplay></audio>
+  <audio id="remoteAudio" autoplay playsinline></audio>
 
   <script>
-    const peer = new Peer(); // Gumagamit ng libreng PeerJS cloud signaling server
+    let peer = null;
     let dataConn = null;
     let currentCall = null;
     let localStream = null;
@@ -277,51 +291,96 @@
     const hangupBtn = document.getElementById('hangupBtn');
     const remoteAudio = document.getElementById('remoteAudio');
 
-    // 1. Pag-generate ng sariling Peer ID
-    peer.on('open', (id) => {
-      myIdEl.textContent = id;
-    });
-
-    peer.on('error', (err) => {
-      addSystemMessage('Error: ' + err.message);
-    });
-
-    // 2. Kapag may nag-connect sa'yo para sa chat
-    peer.on('connection', (conn) => {
-      dataConn = conn;
-      setupChatEvents();
-    });
-
-    // 3. Kapag may tumawag sa'yo (Incoming Voice Call)
-    peer.on('call', async (call) => {
-      addSystemMessage('Incoming voice call...');
-      try {
-        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-        call.answer(localStream); // Sagutin ang tawag gamit ang mic mo
-        handleCallStream(call);
-      } catch (err) {
-        addSystemMessage('Microphone permission denied or unavailable.');
+    function initPeer() {
+      if (peer) {
+        try { peer.destroy(); } catch (_) {}
       }
-    });
 
-    // Function para kumonekta sa ID ng kausap
+      myIdEl.textContent = 'Generating...';
+      peer = new Peer(undefined, {
+        debug: 1
+      });
+
+      peer.on('open', (id) => {
+        myIdEl.textContent = id;
+        addSystemMessage('Ready! Pwede mo nang i-share ang ID mo.');
+      });
+
+      peer.on('disconnected', () => {
+        addSystemMessage('Naputol sa signaling server. Nagre-reconnect...');
+        if (peer && !peer.destroyed) {
+          peer.reconnect();
+        }
+      });
+
+      peer.on('error', (err) => {
+        addSystemMessage('Error: ' + err.message);
+        if (err.type === 'disconnected' || (err.message && err.message.includes('disconnecting from server'))) {
+          setTimeout(() => {
+            if (peer && peer.disconnected && !peer.destroyed) {
+              peer.reconnect();
+            }
+          }, 1000);
+        }
+      });
+
+      peer.on('connection', (conn) => {
+        dataConn = conn;
+        setupChatEvents();
+      });
+
+      peer.on('call', async (call) => {
+        addSystemMessage('May tumatawag (voice call)...');
+        try {
+          localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          call.answer(localStream);
+          handleCallStream(call);
+        } catch (err) {
+          addSystemMessage('Hindi ma-access ang mic para sagutin ang tawag.');
+        }
+      });
+    }
+
+    function recreatePeer() {
+      setConnectedUI(false);
+      cleanupCall();
+      addSystemMessage('Gumagawa ng bagong ID at kumokonekta ulit sa server...');
+      initPeer();
+    }
+
     function connectToPeer() {
       const remoteId = document.getElementById('remoteIdInput').value.trim();
       if (!remoteId) return alert('Ilagay muna ang ID ng kausap mo.');
       if (remoteId === myIdEl.textContent) return alert('Hindi mo pwedeng i-connect ang sarili mong ID.');
+      if (!peer || peer.destroyed) {
+        addSystemMessage('Hindi pa ready ang Peer. Nagre-reset...');
+        initPeer();
+        return;
+      }
+      if (peer.disconnected) {
+        addSystemMessage('Na-disconnect sa server kanina. Nagre-reconnect muna...');
+        peer.reconnect();
+        return;
+      }
 
-      dataConn = peer.connect(remoteId);
+      addSystemMessage('Kumokonekta sa ' + remoteId + '...');
+      dataConn = peer.connect(remoteId, { reliable: true });
       setupChatEvents();
     }
 
-    // Ayusin ang chat events kapag connected na
+    function setConnectedUI(isConnected) {
+      statusBadge.textContent = isConnected ? 'Connected' : 'Disconnected';
+      statusBadge.classList.toggle('connected', isConnected);
+      messageInput.disabled = !isConnected;
+      sendBtn.disabled = !isConnected;
+      callBtn.disabled = !isConnected;
+    }
+
     function setupChatEvents() {
+      if (!dataConn) return;
+
       dataConn.on('open', () => {
-        statusBadge.textContent = 'Connected';
-        statusBadge.classList.add('connected');
-        messageInput.disabled = false;
-        sendBtn.disabled = false;
-        callBtn.disabled = false;
+        setConnectedUI(true);
         addSystemMessage('Connected! Pwede na kayong mag-chat at mag-voice call.');
       });
 
@@ -330,19 +389,19 @@
       });
 
       dataConn.on('close', () => {
-        statusBadge.textContent = 'Disconnected';
-        statusBadge.classList.remove('connected');
-        messageInput.disabled = true;
-        sendBtn.disabled = true;
-        callBtn.disabled = true;
-        addSystemMessage('Naputol ang koneksyon ng kausap.');
+        setConnectedUI(false);
+        cleanupCall();
+        addSystemMessage('Naputol ang koneksyon sa kausap.');
+      });
+
+      dataConn.on('error', (err) => {
+        addSystemMessage('Connection error: ' + err.message);
       });
     }
 
-    // Pag-send ng chat message
     function sendMessage() {
       const text = messageInput.value.trim();
-      if (!text || !dataConn) return;
+      if (!text || !dataConn || !dataConn.open) return;
 
       dataConn.send(text);
       addMessage(text, 'me');
@@ -353,20 +412,18 @@
       if (e.key === 'Enter') sendMessage();
     }
 
-    // Simulan ang Voice Call
     async function startVoiceCall() {
-      if (!dataConn) return;
+      if (!dataConn || !peer) return;
       try {
         localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
         const call = peer.call(dataConn.peer, localStream);
-        addSystemMessage('Calling...');
+        addSystemMessage('Tumatawag...');
         handleCallStream(call);
       } catch (err) {
         addSystemMessage('Hindi ma-access ang microphone. I-allow ang mic permission sa browser.');
       }
     }
 
-    // I-handle ang audio stream ng tawag
     function handleCallStream(call) {
       currentCall = call;
       callBtn.disabled = true;
@@ -375,6 +432,7 @@
 
       call.on('stream', (remoteStream) => {
         remoteAudio.srcObject = remoteStream;
+        remoteAudio.play().catch(() => {});
         addSystemMessage('🎙️ Voice call active!');
       });
 
@@ -382,17 +440,22 @@
         cleanupCall();
         addSystemMessage('Natapos ang voice call.');
       });
+
+      call.on('error', (err) => {
+        cleanupCall();
+        addSystemMessage('Call error: ' + err.message);
+      });
     }
 
-    // Mute / Unmute Mic
     function toggleMute() {
       if (!localStream) return;
       isMuted = !isMuted;
-      localStream.getAudioTracks()[0].enabled = !isMuted;
+      localStream.getAudioTracks().forEach(track => {
+        track.enabled = !isMuted;
+      });
       muteBtn.textContent = isMuted ? '🔇 Unmute' : '🎤 Mute';
     }
 
-    // Tapusin ang tawag
     function endCall() {
       if (currentCall) {
         currentCall.close();
@@ -408,12 +471,11 @@
       currentCall = null;
       isMuted = false;
       muteBtn.textContent = '🎤 Mute';
-      callBtn.disabled = !dataConn;
+      callBtn.disabled = !(dataConn && dataConn.open);
       muteBtn.disabled = true;
       hangupBtn.disabled = true;
     }
 
-    // Helper functions para sa UI
     function addMessage(text, sender) {
       const div = document.createElement('div');
       div.className = `message ${sender}`;
@@ -432,9 +494,12 @@
 
     function copyId() {
       const idText = myIdEl.textContent;
+      if (!idText || idText === 'Generating...') return;
       navigator.clipboard.writeText(idText);
-      alert('Copied ID: ' + idText);
+      addSystemMessage('Copied ID: ' + idText);
     }
+
+    initPeer();
   </script>
 </body>
-  </html>
+</html>
