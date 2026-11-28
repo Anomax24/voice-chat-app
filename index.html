@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>P2P Voice & Chat</title>
+  <!-- PeerJS Library para sa WebRTC Voice at Chat kahit nasa GitHub Pages -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+
+    body {
+      background-color: #0f172a;
+      color: #f8fafc;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      padding: 16px;
+    }
+
+    .app-container {
+      background-color: #1e293b;
+      width: 100%;
+      max-width: 480px;
+      border-radius: 16px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      height: 85vh;
+      max-height: 700px;
+    }
+
+    .header {
+      background-color: #334155;
+      padding: 16px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #475569;
+    }
+
+    .header h1 {
+      font-size: 1.1rem;
+      font-weight: 600;
+    }
+
+    .status-badge {
+      font-size: 0.75rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background-color: #ef4444;
+      color: white;
+      font-weight: 600;
+    }
+
+    .status-badge.connected {
+      background-color: #22c55e;
+    }
+
+    .connection-panel {
+      padding: 16px 20px;
+      background-color: #1e293b;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .id-box {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background-color: #0f172a;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+    }
+
+    .id-box span {
+      color: #38bdf8;
+      font-family: monospace;
+      word-break: break-all;
+    }
+
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-weight: 600;
+      font-size: 0.85rem;
+      transition: opacity 0.2s;
+    }
+
+    button:hover {
+      opacity: 0.9;
+    }
+
+    button:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .btn-copy {
+      background-color: #334155;
+      color: #f8fafc;
+      margin-left: 8px;
+      flex-shrink: 0;
+    }
+
+    .connect-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    input[type="text"] {
+      flex: 1;
+      background-color: #0f172a;
+      border: 1px solid #334155;
+      color: #f8fafc;
+      padding: 10px 12px;
+      border-radius: 8px;
+      outline: none;
+      font-size: 0.85rem;
+    }
+
+    input[type="text"]:focus {
+      border-color: #38bdf8;
+    }
+
+    .btn-primary {
+      background-color: #3b82f6;
+      color: white;
+    }
+
+    .call-controls {
+      display: flex;
+      gap: 8px;
+      padding: 10px 20px;
+      background-color: #0f172a;
+      justify-content: center;
+      border-bottom: 1px solid #334155;
+    }
+
+    .btn-call {
+      background-color: #22c55e;
+      color: white;
+      flex: 1;
+    }
+
+    .btn-mute {
+      background-color: #f59e0b;
+      color: white;
+      flex: 1;
+    }
+
+    .btn-hangup {
+      background-color: #ef4444;
+      color: white;
+      flex: 1;
+    }
+
+    .chat-box {
+      flex: 1;
+      padding: 16px 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .message {
+      max-width: 80%;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 0.9rem;
+      line-height: 1.4;
+      word-wrap: break-word;
+    }
+
+    .message.me {
+      background-color: #3b82f6;
+      color: white;
+      align-self: flex-end;
+      border-bottom-right-radius: 2px;
+    }
+
+    .message.peer {
+      background-color: #334155;
+      color: #f8fafc;
+      align-self: flex-start;
+      border-bottom-left-radius: 2px;
+    }
+
+    .message.system {
+      background-color: transparent;
+      color: #94a3b8;
+      font-size: 0.78rem;
+      align-self: center;
+      text-align: center;
+      padding: 4px;
+    }
+
+    .chat-input-area {
+      padding: 14px 20px;
+      background-color: #1e293b;
+      border-top: 1px solid #334155;
+      display: flex;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="app-container">
+    <!-- Header -->
+    <div class="header">
+      <h1>🎙️ P2P Voice & Chat</h1>
+      <span id="statusBadge" class="status-badge">Disconnected</span>
+    </div>
+
+    <!-- ID & Connect Section -->
+    <div class="connection-panel">
+      <div class="id-box">
+        <div>Your ID: <span id="myId">Generating...</span></div>
+        <button class="btn-copy" onclick="copyId()">Copy</button>
+      </div>
+      <div class="connect-row">
+        <input type="text" id="remoteIdInput" placeholder="Paste friend's ID here..." />
+        <button class="btn-primary" id="connectBtn" onclick="connectToPeer()">Connect</button>
+      </div>
+    </div>
+
+    <!-- Voice Call Controls -->
+    <div class="call-controls">
+      <button class="btn-call" id="callBtn" onclick="startVoiceCall()" disabled>📞 Voice Call</button>
+      <button class="btn-mute" id="muteBtn" onclick="toggleMute()" disabled>🎤 Mute</button>
+      <button class="btn-hangup" id="hangupBtn" onclick="endCall()" disabled>📴 End Call</button>
+    </div>
+
+    <!-- Chat Messages -->
+    <div class="chat-box" id="chatBox">
+      <div class="message system">Share your ID with a friend or paste theirs to connect.</div>
+    </div>
+
+    <!-- Chat Input -->
+    <div class="chat-input-area">
+      <input type="text" id="messageInput" placeholder="Type a message..." disabled onkeypress="handleKeyPress(event)" />
+      <button class="btn-primary" id="sendBtn" onclick="sendMessage()" disabled>Send</button>
+    </div>
+  </div>
+
+  <!-- Hidden Audio Player para sa boses ng kausap -->
+  <audio id="remoteAudio" autoplay></audio>
+
+  <script>
+    const peer = new Peer(); // Gumagamit ng libreng PeerJS cloud signaling server
+    let dataConn = null;
+    let currentCall = null;
+    let localStream = null;
+    let isMuted = false;
+
+    const myIdEl = document.getElementById('myId');
+    const statusBadge = document.getElementById('statusBadge');
+    const chatBox = document.getElementById('chatBox');
+    const messageInput = document.getElementById('messageInput');
+    const sendBtn = document.getElementById('sendBtn');
+    const callBtn = document.getElementById('callBtn');
+    const muteBtn = document.getElementById('muteBtn');
+    const hangupBtn = document.getElementById('hangupBtn');
+    const remoteAudio = document.getElementById('remoteAudio');
+
+    // 1. Pag-generate ng sariling Peer ID
+    peer.on('open', (id) => {
+      myIdEl.textContent = id;
+    });
+
+    peer.on('error', (err) => {
+      addSystemMessage('Error: ' + err.message);
+    });
+
+    // 2. Kapag may nag-connect sa'yo para sa chat
+    peer.on('connection', (conn) => {
+      dataConn = conn;
+      setupChatEvents();
+    });
+
+    // 3. Kapag may tumawag sa'yo (Incoming Voice Call)
+    peer.on('call', async (call) => {
+      addSystemMessage('Incoming voice call...');
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        call.answer(localStream); // Sagutin ang tawag gamit ang mic mo
+        handleCallStream(call);
+      } catch (err) {
+        addSystemMessage('Microphone permission denied or unavailable.');
+      }
+    });
+
+    // Function para kumonekta sa ID ng kausap
+    function connectToPeer() {
+      const remoteId = document.getElementById('remoteIdInput').value.trim();
+      if (!remoteId) return alert('Ilagay muna ang ID ng kausap mo.');
+      if (remoteId === myIdEl.textContent) return alert('Hindi mo pwedeng i-connect ang sarili mong ID.');
+
+      dataConn = peer.connect(remoteId);
+      setupChatEvents();
+    }
+
+    // Ayusin ang chat events kapag connected na
+    function setupChatEvents() {
+      dataConn.on('open', () => {
+        statusBadge.textContent = 'Connected';
+        statusBadge.classList.add('connected');
+        messageInput.disabled = false;
+        sendBtn.disabled = false;
+        callBtn.disabled = false;
+        addSystemMessage('Connected! Pwede na kayong mag-chat at mag-voice call.');
+      });
+
+      dataConn.on('data', (data) => {
+        addMessage(data, 'peer');
+      });
+
+      dataConn.on('close', () => {
+        statusBadge.textContent = 'Disconnected';
+        statusBadge.classList.remove('connected');
+        messageInput.disabled = true;
+        sendBtn.disabled = true;
+        callBtn.disabled = true;
+        addSystemMessage('Naputol ang koneksyon ng kausap.');
+      });
+    }
+
+    // Pag-send ng chat message
+    function sendMessage() {
+      const text = messageInput.value.trim();
+      if (!text || !dataConn) return;
+
+      dataConn.send(text);
+      addMessage(text, 'me');
+      messageInput.value = '';
+    }
+
+    function handleKeyPress(e) {
+      if (e.key === 'Enter') sendMessage();
+    }
+
+    // Simulan ang Voice Call
+    async function startVoiceCall() {
+      if (!dataConn) return;
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        const call = peer.call(dataConn.peer, localStream);
+        addSystemMessage('Calling...');
+        handleCallStream(call);
+      } catch (err) {
+        addSystemMessage('Hindi ma-access ang microphone. I-allow ang mic permission sa browser.');
+      }
+    }
+
+    // I-handle ang audio stream ng tawag
+    function handleCallStream(call) {
+      currentCall = call;
+      callBtn.disabled = true;
+      muteBtn.disabled = false;
+      hangupBtn.disabled = false;
+
+      call.on('stream', (remoteStream) => {
+        remoteAudio.srcObject = remoteStream;
+        addSystemMessage('🎙️ Voice call active!');
+      });
+
+      call.on('close', () => {
+        cleanupCall();
+        addSystemMessage('Natapos ang voice call.');
+      });
+    }
+
+    // Mute / Unmute Mic
+    function toggleMute() {
+      if (!localStream) return;
+      isMuted = !isMuted;
+      localStream.getAudioTracks()[0].enabled = !isMuted;
+      muteBtn.textContent = isMuted ? '🔇 Unmute' : '🎤 Mute';
+    }
+
+    // Tapusin ang tawag
+    function endCall() {
+      if (currentCall) {
+        currentCall.close();
+      }
+      cleanupCall();
+    }
+
+    function cleanupCall() {
+      if (localStream) {
+        localStream.getTracks().forEach(track => track.stop());
+        localStream = null;
+      }
+      currentCall = null;
+      isMuted = false;
+      muteBtn.textContent = '🎤 Mute';
+      callBtn.disabled = !dataConn;
+      muteBtn.disabled = true;
+      hangupBtn.disabled = true;
+    }
+
+    // Helper functions para sa UI
+    function addMessage(text, sender) {
+      const div = document.createElement('div');
+      div.className = `message ${sender}`;
+      div.textContent = text;
+      chatBox.appendChild(div);
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    function addSystemMessage(text) {
+      const div = document.createElement('div');
+      div.className = 'message system';
+      div.textContent = text;
+      chatBox.appendChild(div);
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    function copyId() {
+      const idText = myIdEl.textContent;
+      navigator.clipboard.writeText(idText);
+      alert('Copied ID: ' + idText);
+    }
+  </script>
+</body>
+  </html>
