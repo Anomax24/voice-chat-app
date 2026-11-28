@@ -50,12 +50,6 @@
       font-weight: 600;
     }
 
-    .header-right {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
     .status-badge {
       font-size: 0.75rem;
       padding: 4px 10px;
@@ -63,6 +57,11 @@
       background-color: #ef4444;
       color: white;
       font-weight: 600;
+    }
+
+    .status-badge.waking {
+      background-color: #f59e0b;
+      color: #0f172a;
     }
 
     .status-badge.connected {
@@ -237,14 +236,12 @@
   <div class="app-container">
     <div class="header">
       <h1>🎙️ P2P Voice & Chat</h1>
-      <div class="header-right">
-        <span id="statusBadge" class="status-badge">Disconnected</span>
-      </div>
+      <span id="statusBadge" class="status-badge waking">Waking Server</span>
     </div>
 
     <div class="connection-panel">
       <div class="id-box">
-        <div>Your ID: <span id="myId">Generating...</span></div>
+        <div>Your ID: <span id="myId">Connecting to server...</span></div>
         <div class="id-actions">
           <button class="btn-copy" onclick="copyId()">Copy</button>
           <button class="btn-reset" onclick="recreatePeer()" title="New ID / Reconnect">↻</button>
@@ -263,7 +260,7 @@
     </div>
 
     <div class="chat-box" id="chatBox">
-      <div class="message system">Share your ID with a friend or paste theirs to connect.</div>
+      <div class="message system">Nagkokonekta sa Render signaling server (kung naka-sleep, hintayin ng 30–50s)...</div>
     </div>
 
     <div class="chat-input-area">
@@ -275,6 +272,9 @@
   <audio id="remoteAudio" autoplay playsinline></audio>
 
   <script>
+    // PALITAN ITO ng sarili mong Render hostname (walang https:// at walang slash sa dulo)
+    const RENDER_HOST = 'your-render-app.onrender.com';
+
     let peer = null;
     let dataConn = null;
     let currentCall = null;
@@ -291,22 +291,45 @@
     const hangupBtn = document.getElementById('hangupBtn');
     const remoteAudio = document.getElementById('remoteAudio');
 
+    function setBadgeState(state, text) {
+      statusBadge.className = 'status-badge';
+      if (state) statusBadge.classList.add(state);
+      statusBadge.textContent = text;
+    }
+
     function initPeer() {
+      if (RENDER_HOST.includes('your-render-app')) {
+        myIdEl.textContent = 'Set RENDER_HOST first';
+        setBadgeState('', 'Config Needed');
+        addSystemMessage('Palitan muna ang RENDER_HOST sa code ng sarili mong Render URL.');
+        return;
+      }
+
       if (peer) {
         try { peer.destroy(); } catch (_) {}
       }
 
-      myIdEl.textContent = 'Generating...';
+      myIdEl.textContent = 'Connecting...';
+      setBadgeState('waking', 'Waking Server');
+
       peer = new Peer(undefined, {
+        host: RENDER_HOST,
+        port: 443,
+        path: '/myapp',
+        secure: true,
         debug: 1
       });
 
       peer.on('open', (id) => {
         myIdEl.textContent = id;
+        if (!(dataConn && dataConn.open)) {
+          setBadgeState('', 'Ready');
+        }
         addSystemMessage('Ready! Pwede mo nang i-share ang ID mo.');
       });
 
       peer.on('disconnected', () => {
+        setBadgeState('waking', 'Reconnecting');
         addSystemMessage('Naputol sa signaling server. Nagre-reconnect...');
         if (peer && !peer.destroyed) {
           peer.reconnect();
@@ -320,7 +343,7 @@
             if (peer && peer.disconnected && !peer.destroyed) {
               peer.reconnect();
             }
-          }, 1000);
+          }, 1500);
         }
       });
 
@@ -344,7 +367,7 @@
     function recreatePeer() {
       setConnectedUI(false);
       cleanupCall();
-      addSystemMessage('Gumagawa ng bagong ID at kumokonekta ulit sa server...');
+      addSystemMessage('Gumagawa ng bagong ID at kumokonekta ulit sa Render...');
       initPeer();
     }
 
@@ -353,12 +376,11 @@
       if (!remoteId) return alert('Ilagay muna ang ID ng kausap mo.');
       if (remoteId === myIdEl.textContent) return alert('Hindi mo pwedeng i-connect ang sarili mong ID.');
       if (!peer || peer.destroyed) {
-        addSystemMessage('Hindi pa ready ang Peer. Nagre-reset...');
         initPeer();
         return;
       }
       if (peer.disconnected) {
-        addSystemMessage('Na-disconnect sa server kanina. Nagre-reconnect muna...');
+        addSystemMessage('Nagre-reconnect sa server...');
         peer.reconnect();
         return;
       }
@@ -369,8 +391,13 @@
     }
 
     function setConnectedUI(isConnected) {
-      statusBadge.textContent = isConnected ? 'Connected' : 'Disconnected';
-      statusBadge.classList.toggle('connected', isConnected);
+      if (isConnected) {
+        setBadgeState('connected', 'Connected');
+      } else if (peer && peer.open) {
+        setBadgeState('', 'Ready');
+      } else {
+        setBadgeState('', 'Disconnected');
+      }
       messageInput.disabled = !isConnected;
       sendBtn.disabled = !isConnected;
       callBtn.disabled = !isConnected;
@@ -494,7 +521,7 @@
 
     function copyId() {
       const idText = myIdEl.textContent;
-      if (!idText || idText === 'Generating...') return;
+      if (!idText || idText === 'Connecting...' || idText === 'Set RENDER_HOST first') return;
       navigator.clipboard.writeText(idText);
       addSystemMessage('Copied ID: ' + idText);
     }
